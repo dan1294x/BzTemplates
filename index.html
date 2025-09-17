@@ -1,0 +1,370 @@
+<!-- File: templates_manager.html -->
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <title>Gestor de Plantillas - Atención al Cliente</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Por qué: CSS simple y legible; sin dependencias para portabilidad. -->
+  <style>
+    :root { --gap: 12px; --radius: 14px; --shadow: 0 6px 24px rgba(0,0,0,.08); }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; margin: 0; color: #111; background: #f7f7f8; }
+    header { padding: 20px; background: white; box-shadow: var(--shadow); position: sticky; top: 0; z-index: 1; }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    .toolbar { display: grid; grid-template-columns: 1fr auto; gap: var(--gap); align-items: center; }
+    .search { width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: var(--radius); }
+    .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, label.button {
+      border: 1px solid #ccc; background: #fff; padding: 8px 12px; border-radius: var(--radius);
+      cursor: pointer; box-shadow: var(--shadow); font-weight: 600;
+    }
+    button.primary { background: #111; color: #fff; border-color: #111; }
+    button.danger { background: #f44336; color: #fff; border-color: #f44336; }
+    button:disabled { opacity: .5; cursor: not-allowed; }
+    main { max-width: 1100px; margin: 20px auto; padding: 0 16px 40px; }
+    .card { background: #fff; border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px; }
+    .grid { display: grid; gap: var(--gap); }
+    .add-form { display: grid; gap: var(--gap); grid-template-columns: 220px 1fr auto; align-items: start; }
+    .add-form input, .add-form textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid #ddd; border-radius: var(--radius); font: inherit;
+    }
+    .add-form textarea { min-height: 90px; resize: vertical; }
+    .meta { color: #555; font-size: 12px; margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; }
+    thead th {
+      text-align: left; font-size: 12px; letter-spacing: .02em; text-transform: uppercase; color: #666; padding: 10px 8px;
+      position: sticky; top: 76px; background: #fff; z-index: 1; border-bottom: 1px solid #eee;
+    }
+    tbody td { padding: 12px 8px; vertical-align: top; border-bottom: 1px solid #f0f0f0; }
+    tbody tr:hover { background: #fafafa; }
+    td.keyword { width: 260px; font-weight: 600; }
+    td.text { white-space: pre-wrap; }
+    td.actions { width: 210px; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #f0f0f0; font-size: 12px; }
+    .empty { text-align: center; padding: 24px; color: #666; }
+    .status { margin-left: 8px; font-size: 12px; color: #2e7d32; opacity: 0; transition: opacity .3s; }
+    .status.show { opacity: 1; }
+    .stack { display: flex; gap: 6px; flex-wrap: wrap; }
+    .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+    @media (max-width: 720px) {
+      .add-form { grid-template-columns: 1fr; }
+      td.actions { width: auto; }
+      td.keyword { width: auto; }
+      thead th { top: 112px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="toolbar">
+      <div>
+        <h1>Gestor de Plantillas</h1>
+        <input id="search" class="search" type="search" placeholder="Filtrar por palabra clave o texto…" autocomplete="off" />
+        <div class="meta"><span id="count" class="pill">0</span> plantillas • guardado local (navegador)</div>
+      </div>
+      <div class="buttons">
+        <button id="saveBtn" title="Guardar manualmente">Guardar</button>
+        <button id="exportBtn" title="Exportar JSON">Exportar</button>
+        <label class="button" title="Importar JSON">
+          Importar
+          <input id="importInput" type="file" accept="application/json" class="sr-only" />
+        </label>
+        <button id="resetBtn" class="danger" title="Restaurar valores por defecto">Restablecer</button>
+        <span id="status" class="status">Guardado ✓</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="card grid" aria-labelledby="addTitle">
+      <h2 id="addTitle" style="margin:0;">Nueva plantilla</h2>
+      <form id="addForm" class="add-form">
+        <input id="keyword" name="keyword" placeholder="palabra clave (ej. hi, auth, hopel…)" required />
+        <textarea id="text" name="text" placeholder="texto completo de la plantilla…" required></textarea>
+        <button id="addBtn" class="primary" type="submit">Agregar</button>
+      </form>
+    </section>
+
+    <section class="card" style="margin-top:16px;">
+      <table aria-label="Listado de plantillas">
+        <thead>
+          <tr>
+            <th>Palabra clave</th>
+            <th>Texto</th>
+            <th>Acciones</th>
+          </tr>
+        </thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div id="empty" class="empty" hidden>No hay plantillas que coincidan con el filtro.</div>
+    </section>
+  </main>
+
+  <script>
+    "use strict";
+
+    // Por qué: IDs estables evitan colisiones al editar/eliminar.
+    const uuid = () => Math.random().toString(36).slice(2) + Date.now().toString(36);
+
+    const DEFAULT_TEMPLATES = [
+      {
+        id: uuid(),
+        keyword: "restored_account",
+        text:
+`thank you for reaching out. using te provided information i was able to complete the security verification and just restored your account. 
+
+Action(s) performed:
+Reset email to {0} lelfactory196@gmail.com
+Reset password
+Randomized SQA`
+      },
+      {
+        id: uuid(),
+        keyword: "auth",
+        text: "https://us.support.blizzard.com/en/article/24520"
+      },
+      {
+        id: uuid(),
+        keyword: "hi",
+        text:
+`Hello there, PLAYERNAME!
+
+This is Game Master Dohabymu and I have picked up your ticket 
+
+After looking into this for you, dear Zainul,`
+      },
+      {
+        id: uuid(),
+        keyword: "hopel",
+        text:
+`I really hope you find this information useful and that I was able to shed some light into this for you. Remember that we're here to help you and that you can always contact us if you need help in the future. I wish you all the best.`
+      }
+    ];
+
+    // Estado
+    let templates = [];
+
+    // Elementos
+    const els = {
+      search: document.getElementById("search"),
+      count: document.getElementById("count"),
+      tbody: document.getElementById("tbody"),
+      empty: document.getElementById("empty"),
+      addForm: document.getElementById("addForm"),
+      keyword: document.getElementById("keyword"),
+      text: document.getElementById("text"),
+      addBtn: document.getElementById("addBtn"),
+      saveBtn: document.getElementById("saveBtn"),
+      exportBtn: document.getElementById("exportBtn"),
+      importInput: document.getElementById("importInput"),
+      resetBtn: document.getElementById("resetBtn"),
+      status: document.getElementById("status"),
+    };
+
+    // Persistencia
+    const STORAGE_KEY = "custsvc.templates.v1";
+
+    function saveToLocalStorage(show = true) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(templates));
+      if (show) flashSaved();
+    }
+
+    function loadFromLocalStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return null;
+        // saneamiento mínimo
+        return parsed
+          .filter(t => t && typeof t.keyword === "string" && typeof t.text === "string")
+          .map(t => ({ id: t.id || uuid(), keyword: t.keyword, text: t.text }));
+      } catch {
+        return null;
+      }
+    }
+
+    function downloadJSON(filename, dataObj) {
+      const blob = new Blob([JSON.stringify(dataObj, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = filename;
+      document.body.appendChild(a); a.click();
+      URL.revokeObjectURL(url); a.remove();
+    }
+
+    // UI helpers
+    function flashSaved() {
+      els.status.classList.add("show");
+      setTimeout(() => els.status.classList.remove("show"), 1200);
+    }
+
+    const normalize = (s) => s.toLowerCase()
+      .normalize("NFD").replace(/\p{Diacritic}/gu, "");
+
+    // Render
+    function render() {
+      const q = normalize(els.search.value || "");
+      const rows = q
+        ? templates.filter(t => normalize(t.keyword).includes(q) || normalize(t.text).includes(q))
+        : templates.slice();
+
+      els.tbody.innerHTML = "";
+      els.count.textContent = String(templates.length);
+      els.empty.hidden = rows.length > 0;
+
+      for (const t of rows) {
+        const tr = document.createElement("tr");
+
+        const tdKey = document.createElement("td");
+        tdKey.className = "keyword";
+        tdKey.contentEditable = "true";
+        tdKey.spellcheck = false;
+        tdKey.textContent = t.keyword;
+        tdKey.dataset.id = t.id;
+        tdKey.dataset.field = "keyword";
+
+        const tdText = document.createElement("td");
+        tdText.className = "text";
+        tdText.contentEditable = "true";
+        tdText.textContent = t.text;
+        tdText.dataset.id = t.id;
+        tdText.dataset.field = "text";
+
+        const tdActions = document.createElement("td");
+        tdActions.className = "actions";
+
+        const copyBtn = document.createElement("button");
+        copyBtn.type = "button";
+        copyBtn.textContent = "Copiar";
+        copyBtn.title = "Copiar texto de la plantilla";
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.textContent = "Eliminar";
+        delBtn.className = "danger";
+
+        tdActions.appendChild(copyBtn);
+        tdActions.appendChild(delBtn);
+
+        tr.appendChild(tdKey);
+        tr.appendChild(tdText);
+        tr.appendChild(tdActions);
+        els.tbody.appendChild(tr);
+
+        copyBtn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(t.text);
+            copyBtn.textContent = "Copiado ✓";
+            setTimeout(() => (copyBtn.textContent = "Copiar"), 1000);
+          } catch {
+            alert("No se pudo copiar al portapapeles.");
+          }
+        });
+
+        delBtn.addEventListener("click", () => {
+          if (!confirm(`¿Eliminar plantilla "${t.keyword}"?`)) return;
+          templates = templates.filter(x => x.id !== t.id);
+          saveToLocalStorage(false);
+          render();
+          flashSaved();
+        });
+      }
+    }
+
+    // Editar inline
+    function handleCellEdit(e) {
+      const el = e.target;
+      if (el.tagName !== "TD" || !el.dataset.id) return;
+      const id = el.dataset.id;
+      const field = el.dataset.field; // 'keyword' o 'text'
+      const value = el.textContent.trim();
+      const idx = templates.findIndex(t => t.id === id);
+      if (idx === -1) return;
+      if (field === "keyword" && value === "") {
+        alert("La palabra clave no puede quedar vacía.");
+        render(); // revert visual
+        return;
+      }
+      templates[idx] = { ...templates[idx], [field]: value };
+      saveToLocalStorage(false); // auto-save silencioso
+    }
+
+    // Agregar
+    els.addForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const keyword = els.keyword.value.trim();
+      const text = els.text.value.trim();
+      if (!keyword || !text) return;
+      templates.unshift({ id: uuid(), keyword, text });
+      els.keyword.value = "";
+      els.text.value = "";
+      saveToLocalStorage(false);
+      render();
+      flashSaved();
+      els.keyword.focus();
+    });
+
+    // Buscar
+    els.search.addEventListener("input", render);
+
+    // Guardar manual
+    els.saveBtn.addEventListener("click", () => saveToLocalStorage(true));
+
+    // Exportar
+    els.exportBtn.addEventListener("click", () => {
+      downloadJSON("plantillas.json", templates);
+    });
+
+    // Importar
+    els.importInput.addEventListener("change", async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      try {
+        const text = await file.text();
+        const data = JSON.parse(text);
+        if (!Array.isArray(data)) throw new Error("formato");
+        const cleaned = data
+          .filter(t => t && typeof t.keyword === "string" && typeof t.text === "string")
+          .map(t => ({ id: t.id || uuid(), keyword: t.keyword.trim(), text: t.text }));
+        if (!cleaned.length) throw new Error("vacío");
+        templates = cleaned;
+        saveToLocalStorage(false);
+        render();
+        flashSaved();
+      } catch {
+        alert("Archivo inválido. Debe ser un JSON con objetos { keyword, text }.");
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    // Restablecer
+    els.resetBtn.addEventListener("click", () => {
+      if (!confirm("¿Restaurar las plantillas por defecto? Se perderán los cambios no exportados.")) return;
+      templates = DEFAULT_TEMPLATES.map(t => ({ ...t, id: uuid() }));
+      saveToLocalStorage(false);
+      render();
+      flashSaved();
+    });
+
+    // Delegación para edición inline
+    els.tbody.addEventListener("blur", handleCellEdit, true);
+
+    // Init
+    (function init() {
+      const loaded = loadFromLocalStorage();
+      templates = loaded ?? DEFAULT_TEMPLATES.map(t => ({ ...t, id: uuid() }));
+      render();
+      // UX: atajo Ctrl/Cmd+S para guardar
+      window.addEventListener("keydown", (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+          e.preventDefault();
+          saveToLocalStorage(true);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
